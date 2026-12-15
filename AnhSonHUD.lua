@@ -416,4 +416,421 @@ local function tryCollectChest()
 
 	local nearestPart, nearestDist = nil, 240
 	for _, obj in ipairs(Workspace:GetDescendants()) do
-		if obj:IsA("BasePart") and string.find(string.lower(obj.Name), "chest", 1, true
+		if obj:IsA("BasePart") and string.find(string.lower(obj.Name), "chest", 1, true) and obj.Transparency < 1 then
+			local dist = (obj.Position - hrp.Position).Magnitude
+			if dist < nearestDist then
+				nearestDist = dist
+				nearestPart = obj
+			end
+		end
+	end
+
+	if nearestPart then
+		State.Status = "Collecting Chest"
+		State.IsBusy = true
+		tweenTo(nearestPart.CFrame + Vector3.new(0, 2, 0), _G.HubConfig.TweenSpeed)
+		State.IsBusy = false
+		return true
+	end
+	return false
+end
+
+local function findDroppedFruit()
+	local _, _, hrp = getCharacterData()
+	if not hrp then
+		return nil, nil
+	end
+	for _, obj in ipairs(Workspace:GetChildren()) do
+		if obj:IsA("Tool") and isFruitTool(obj) then
+			local handle = obj:FindFirstChild("Handle")
+			if handle and handle:IsA("BasePart") then
+				return obj, handle
+			end
+		end
+	end
+	return nil, nil
+end
+
+local function tryCollectFruit()
+	if not _G.HubConfig.HopFruits then
+		return false
+	end
+	local fruit, handle = findDroppedFruit()
+	if not fruit or not handle then
+		return false
+	end
+	State.Status = "Collecting: " .. fruit.Name
+	State.IsBusy = true
+	tweenTo(handle.CFrame + Vector3.new(0, 2, 0), _G.HubConfig.TweenSpeed)
+	State.IsBusy = false
+	return true
+end
+
+local function hopServer(reasonText)
+	if os.clock() - State.LastHopTime < 15 then
+		return false
+	end
+	State.LastHopTime = os.clock()
+	State.Status = reasonText or "Hopping Server"
+	pcall(function()
+		TeleportService:Teleport(game.PlaceId, LocalPlayer)
+	end)
+	return true
+end
+
+local function tryHopNearServer()
+	if not _G.HubConfig.HopNearEnabled then
+		return false
+	end
+	local _, _, hrp = getCharacterData()
+	if not hrp then
+		return false
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			local otherRoot = plr.Character:FindFirstChild("HumanoidRootPart")
+			if otherRoot and (otherRoot.Position - hrp.Position).Magnitude <= _G.HubConfig.HopNearDistance then
+				return hopServer("Hopping (Player Near)")
+			end
+		end
+	end
+	return false
+end
+
+local function isBossEnemy(mob, hum)
+	local lower = string.lower(mob.Name)
+	local keywords = { "boss", "admiral", "king", "queen", "prince", "lord", "warden", "swan", "rip_indra", "keeper", "tyrant" }
+	for _, kw in ipairs(keywords) do
+		if string.find(lower, kw, 1, true) then
+			return true
+		end
+	end
+	if hum and hum.MaxHealth >= 15000 then
+		return true
+	end
+	return false
+end
+
+local function matchesTargetCriteria(mob, hum, requiredName)
+	if not mob or not hum or hum.Health <= 0 then
+		return false
+	end
+	local lowerName = string.lower(mob.Name)
+
+	if requiredName and requiredName ~= "" then
+		local reqLower = string.lower(requiredName)
+		if not string.find(lowerName, reqLower, 1, true) then
+			return false
+		end
+	end
+
+	local isBoss = isBossEnemy(mob, hum)
+	if _G.HubConfig.TargetMode == "BossOnly" and not isBoss then
+		return false
+	elseif _G.HubConfig.TargetMode == "NormalOnly" and isBoss then
+		return false
+	end
+
+	local filter = string.lower(string.match(_G.HubConfig.TargetFilter or "", "^%s*(.-)%s*$") or "")
+	if filter ~= "" and not string.find(lowerName, filter, 1, true) then
+		return false
+	end
+
+	return true
+end
+
+local function findBestEnemy(requiredName)
+	local _, _, hrp = getCharacterData()
+	if not hrp then
+		return nil, nil
+	end
+	local enemiesFolder = Workspace:FindFirstChild("Enemies")
+	if not enemiesFolder then
+		return nil, nil
+	end
+
+	local bestMob, bestRoot, bestScore = nil, nil, math.huge
+
+	for _, mob in ipairs(enemiesFolder:GetChildren()) do
+		local mHum = mob:FindFirstChildOfClass("Humanoid")
+		local mRoot = mob:FindFirstChild("HumanoidRootPart")
+		if mRoot and matchesTargetCriteria(mob, mHum, requiredName) then
+			local dist = (mRoot.Position - hrp.Position).Magnitude
+			local bossBonus = (isBossEnemy(mob, mHum) and _G.HubConfig.TargetMode ~= "NormalOnly") and -120 or 0
+			local score = dist + bossBonus
+			if score < bestScore then
+				bestScore = score
+				bestMob = mob
+				bestRoot = mRoot
+			end
+		end
+	end
+
+	return bestMob, bestRoot
+end
+
+local function bringMobsAround(centerRoot, requiredName)
+	if not _G.HubConfig.BringMob or not centerRoot then
+		return
+	end
+	pcall(function()
+		local enemiesFolder = Workspace:FindFirstChild("Enemies")
+		if not enemiesFolder then
+			return
+		end
+		local radius = _G.HubConfig.BringRadius or 250
+
+		for _, mob in ipairs(enemiesFolder:GetChildren()) do
+			if mob.Parent == enemiesFolder then
+				local mHum = mob:FindFirstChildOfClass("Humanoid")
+				local mRoot = mob:FindFirstChild("HumanoidRootPart")
+				if mRoot and mRoot ~= centerRoot and not isBossEnemy(mob, mHum) and matchesTargetCriteria(mob, mHum, requiredName) then
+					local dist = (mRoot.Position - centerRoot.Position).Magnitude
+					if dist <= radius then
+						mRoot.CanCollide = false
+						mRoot.CFrame = centerRoot.CFrame * CFrame.new(math.random(-3, 3), 0, math.random(-3, 3))
+					end
+				end
+			end
+		end
+	end)
+end
+
+local function handleAutoQuest(sea, level)
+	if not _G.HubConfig.AutoQuest then
+		return nil
+	end
+	local questInfo = pickBestQuest(sea, level)
+	if not questInfo then
+		return nil
+	end
+	if not hasActiveQuest() then
+		local _, _, hrp = getCharacterData()
+		if not hrp then
+			return questInfo
+		end
+		if questInfo.NpcPos and (hrp.Position - questInfo.NpcPos).Magnitude > 12 then
+			State.Status = "Quest NPC: " .. questInfo.MobName
+			State.IsBusy = true
+			tweenTo(CFrame.new(questInfo.NpcPos + Vector3.new(0, 3, 0)), _G.HubConfig.TweenSpeed)
+			State.IsBusy = false
+		end
+		invokeCommF("StartQuest", questInfo.QuestName, questInfo.QuestId)
+		task.wait(0.25)
+	end
+	return questInfo
+end
+
+local function attackClick()
+	pcall(function()
+		VirtualUser:CaptureController()
+		VirtualUser:ClickButton1(Vector2.new(0, 0), Workspace.CurrentCamera)
+	end)
+end
+
+local function sendWebhookReport()
+	local url = _G.HubConfig.WebhookUrl
+	if type(url) ~= "string" or url == "" then
+		return
+	end
+	local reqFn = (syn and syn.request) or (http and http.request) or request or http_request
+	if type(reqFn) ~= "function" then
+		return
+	end
+	pcall(function()
+		local payload = {
+			content = string.format(
+				"**ANH SON HUB** | `%s` | Sea %d | Lv.%d | Beli: %d | Status: %s",
+				LocalPlayer.Name,
+				getCurrentSea(),
+				getPlayerLevel(),
+				getPlayerBeli(),
+				tostring(State.Status)
+			),
+		}
+		reqFn({
+			Url = url,
+			Method = "POST",
+			Headers = { ["Content-Type"] = "application/json" },
+			Body = HttpService:JSONEncode(payload),
+		})
+	end)
+end
+
+local function applyPerformance()
+	pcall(function()
+		if setfpscap and _G.HubConfig.FpsLimit and _G.HubConfig.FpsLimit > 0 then
+			setfpscap(_G.HubConfig.FpsLimit)
+		end
+		if _G.HubConfig.BoostFps then
+			for _, obj in ipairs(Workspace:GetDescendants()) do
+				if obj:IsA("BasePart") then
+					obj.Material = Enum.Material.SmoothPlastic
+					obj.Reflectance = 0
+				elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then
+					obj.Enabled = false
+				end
+			end
+		end
+	end)
+end
+
+-- GUI gọn chỉ hiển thị trạng thái tự động và bật/tắt bằng phím Ctrl
+local function createHubGui()
+	pcall(function()
+		local parentGui = (pcall(function() return CoreGui end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
+		local old = parentGui:FindFirstChild("AnhSonHubGui")
+		if old then
+			old:Destroy()
+		end
+
+		local gui = Instance.new("ScreenGui")
+		gui.Name = "AnhSonHubGui"
+		gui.ResetOnSpawn = false
+		gui.Parent = parentGui
+
+		local bar = Instance.new("Frame")
+		bar.Size = UDim2.new(0, 248, 0, 32)
+		bar.Position = UDim2.new(0.5, -124, 0, 10)
+		bar.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
+		bar.BorderSizePixel = 0
+		bar.Parent = gui
+		Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 10)
+
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.new(1, -16, 1, 0)
+		title.Position = UDim2.new(0, 8, 0, 0)
+		title.BackgroundTransparency = 1
+		title.Text = "ANH SON HUB | Auto"
+		title.TextColor3 = Color3.fromRGB(255, 215, 70)
+		title.Font = Enum.Font.GothamBold
+		title.TextSize = 11
+		title.TextXAlignment = Enum.TextXAlignment.Center
+		title.Parent = bar
+
+		UserInputService.InputBegan:Connect(function(input, gameProcessed)
+			if gameProcessed then
+				return
+			end
+			if input.KeyCode == Enum.KeyCode.LeftControl or input.KeyCode == Enum.KeyCode.RightControl then
+				bar.Visible = not bar.Visible
+			end
+		end)
+
+		task.spawn(function()
+			while gui.Parent do
+				task.wait(0.5)
+				title.Text = "ANH SON HUB | " .. tostring(State.Status)
+			end
+		end)
+	end)
+end
+
+createHubGui()
+applyPerformance()
+
+LocalPlayer.Idled:Connect(function()
+	if _G.HubConfig.AntiAFK then
+		pcall(function()
+			VirtualUser:CaptureController()
+			VirtualUser:ClickButton2(Vector2.new(0, 0), Workspace.CurrentCamera)
+		end)
+	end
+end)
+
+LocalPlayer.CharacterAdded:Connect(function()
+	task.wait(0.8)
+	State.ActiveTween = nil
+	State.IsBusy = false
+	ensureBuso()
+end)
+
+-- Luồng 1: Kaitun Auto Quest + Fruit + Chest + Farm + Bring Mob + Smart Weapon + Hop
+task.spawn(function()
+	while true do
+		task.wait(0.25)
+		if _G.HubConfig.AutoFarm and not State.IsBusy then
+			pcall(function()
+				local char, hum, hrp = getCharacterData()
+				if not char or not hum or not hrp then
+					State.Status = "Waiting Character"
+					return
+				end
+
+				if tryHopNearServer() then
+					return
+				end
+				if tryCollectFruit() then
+					return
+				end
+
+				local sea = getCurrentSea()
+				local level = getPlayerLevel()
+
+				ensureBuso()
+				triggerRaceV4()
+
+				local questInfo = handleAutoQuest(sea, level)
+				local reqMob = (questInfo and questInfo.MobName) or nil
+
+				local mob, mobRoot = findBestEnemy(reqMob)
+				if not mob or not mobRoot then
+					if questInfo and questInfo.MobPos and (hrp.Position - questInfo.MobPos).Magnitude > 25 then
+						State.Status = "Moving to: " .. questInfo.MobName
+						State.IsBusy = true
+						tweenTo(CFrame.new(questInfo.MobPos + Vector3.new(0, _G.HubConfig.FarmDistance + 6, 0)), _G.HubConfig.TweenSpeed)
+						State.IsBusy = false
+						return
+					end
+
+					if tryCollectChest() then
+						State.NoTargetSince = nil
+						return
+					end
+
+					State.NoTargetSince = State.NoTargetSince or os.clock()
+					if _G.HubConfig.HopNoTarget and (os.clock() - State.NoTargetSince) >= _G.HubConfig.NoTargetHopDelay then
+						State.NoTargetSince = nil
+						hopServer("Hopping (No Target)")
+						return
+					end
+
+					State.Status = "S" .. tostring(sea) .. " | No Target"
+					return
+				end
+
+				State.NoTargetSince = nil
+				local mobHum = mob:FindFirstChildOfClass("Humanoid")
+				local isBoss = isBossEnemy(mob, mobHum)
+				local tag = isBoss and "[BOSS] " or ""
+				State.Status = "S" .. tostring(sea) .. " | " .. tag .. mob.Name
+
+				local goalCFrame = mobRoot.CFrame * CFrame.new(0, _G.HubConfig.FarmDistance, 0)
+				tweenTo(goalCFrame, _G.HubConfig.TweenSpeed)
+				bringMobsAround(mobRoot, reqMob)
+				equipWeapon(_G.HubConfig.SelectedWeapon, isBoss)
+				attackClick()
+			end)
+		else
+			State.Status = "Auto Paused"
+		end
+	end
+end)
+
+-- Luồng 2: Auto Stats định kỳ
+task.spawn(function()
+	while true do
+		task.wait(1.2)
+		if _G.HubConfig.AutoFarm then
+			applyAutoStats()
+		end
+	end
+end)
+
+-- Luồng 3: Gửi báo cáo Webhook định kỳ nếu cấu hình URL
+task.spawn(function()
+	while true do
+		task.wait(_G.HubConfig.WebhookInterval)
+		sendWebhookReport()
+	end
+end)
