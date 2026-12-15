@@ -51,7 +51,7 @@ _G.HubConfig = {
 	NoTargetHopDelay = math.max(tonumber(RawCfg["No Target Hop Delay"]) or 25, 10),
 	WebhookUrl = tostring(WebhookCfg.URL or ""),
 	WebhookInterval = math.max(tonumber(WebhookCfg.Interval) or 300, 30),
-	TweenSpeed = math.clamp(tonumber(RawCfg["Tween Speed"]) or 215, 80, 320),
+	TweenSpeed = math.clamp(tonumber(RawCfg["Tween Speed"]) or 210, 80, 320),
 	FarmDistance = tonumber(RawCfg["Farm Distance"]) or 9,
 	BringRadius = tonumber(RawCfg["Bring Radius"]) or 240,
 	SelectedWeapon = tostring(RawCfg["Weapon Mode"] or "Melee"),
@@ -69,7 +69,10 @@ getgenv().Configs["Bypass Key"] = true
 
 local TotalElapsedBase = tonumber(getgenv().AnhSonHudTotalSeconds) or 0
 
-local RAW_URL = "https://raw.githubusercontent.com/nickfree2026-hub/AnhSonHUD/refs/heads/main/AnhSonHUD.lua"
+-- Hỗ trợ tự nhận URL mới nếu người dùng truyền getgenv().AnhSonHudUrl
+local DEFAULT_RAW_URL = "https://raw.githubusercontent.com/AnhSonHUD/AnhSonHUD/refs/heads/main/AnhSonHUD.lua"
+local ACTIVE_RAW_URL = (type(getgenv().AnhSonHudUrl) == "string" and #getgenv().AnhSonHudUrl > 0) and getgenv().AnhSonHudUrl or DEFAULT_RAW_URL
+
 if _G.HubConfig.AutoLoad then
 	pcall(function()
 		local queueFn = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
@@ -78,14 +81,14 @@ if _G.HubConfig.AutoLoad then
 			if srcToQueue then
 				queueFn("loadstring(" .. string.format("%q", srcToQueue) .. ")()")
 			else
-				queueFn('loadstring(game:HttpGet("' .. RAW_URL .. '"))()')
+				queueFn('loadstring(game:HttpGet("' .. ACTIVE_RAW_URL .. '"))()')
 			end
 		end
 	end)
 end
 
 local State = {
-	Status = "Level Farming | Defeating Enemies",
+	Status = "Level Farming | Ready",
 	MissionTitle = "Level Farming | Defeating Enemies",
 	QuestLine = "Quest: Auto | Next: Scaling | Picked: AutoQuest",
 	EngineName = "LevelFarm",
@@ -442,7 +445,7 @@ local function tweenTo(targetCFrame, speed)
 			return
 		end
 
-		local actualSpeed = math.clamp(tonumber(speed) or _G.HubConfig.TweenSpeed or 215, 80, 320)
+		local actualSpeed = math.clamp(tonumber(speed) or _G.HubConfig.TweenSpeed or 210, 80, 320)
 		local duration = math.clamp(dist / actualSpeed, 0.08, 10)
 		local info = TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
 		local tween = TweenService:Create(hrp, info, { CFrame = targetCFrame })
@@ -831,7 +834,7 @@ local function applyPerformance()
 	end)
 end
 
--- Dashboard sát bố cục mẫu + Top bar gọn + phím tắt Ctrl
+-- Dashboard chuyên nghiệp + Top bar nhỏ gọn + phím tắt Ctrl
 local function createHubGui()
 	pcall(function()
 		local parentGui = (pcall(function() return CoreGui end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
